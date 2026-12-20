@@ -179,18 +179,55 @@ Same-seed evidence is committed: `docs/reference_uncached.png`,
 liteca_anima/config.py     settings dataclass, opts/env/JSON-file resolution
 liteca_anima/schedule.py   anchor schedule + Lagrange weights (pure functions)
 liteca_anima/runtime.py    per-run state machine: capture, forecast, skip
-liteca_anima/patch.py      the single Block.forward wrap + install validation
-scripts/liteca_anima_hook.py  Forge loader: settings, callbacks, patch install
+liteca_anima/patch.py      the single Anima Block.forward wrap + install validation
+liteca_wan/patch.py        the same state machine wired to WanAttentionBlock.forward
+scripts/liteca_anima_hook.py  Forge loader: settings, callbacks, Anima patch install
+scripts/liteca_wan_hook.py    Forge loader for Wan: same settings, Wan patch install
 selftest.py                CPU test of schedule/forecasting/guards, no GPU
 selftest_patch.py          end-to-end wrapper test against a fake Block class
+selftest_wan_patch.py      the same for a fake WanAttentionBlock (block_index + sigmas)
 ```
 
 Both self-tests run on CPU with any PyTorch:
 
 ```bash
-python selftest.py         # order-1 exact on a linear residual, guards fire
-python selftest_patch.py   # 42 of 96 block forwards, disabled path bit-identical
+python selftest.py           # order-1 exact on a linear residual, guards fire
+python selftest_patch.py     # 42 of 96 block forwards, disabled path bit-identical
+python selftest_wan_patch.py # Wan: block_index path, same accounting
 ```
+
+## Wan (Wan 2.1 / 2.2) support
+
+`liteca_wan/patch.py` wraps `backend.nn.wan.WanAttentionBlock.forward` with the
+same rank-0 residual cache. It uses only the shared `liteca_*` settings and
+reuses `liteca_anima.runtime` unchanged — only the block class differs.
+
+Two Forge-internal details the Wan path relies on, both verified in the
+`neo` tree:
+
+* `WanModel.forward_orig` stamps `transformer_options["block_index"] = i`
+  before each block; `WanAttentionBlock.forward` receives `transformer_options`
+  as a keyword. Block 0 is therefore known even when a weight reload or a
+  refiner swap replaces the model object.
+* `transformer_options["sigmas"]` is the live timestep
+  (`backend/sampling/sampling_function.py:274`).
+
+Measured gate rank on Wan 2.2 I2V A14B (40 blocks, dim 5120, both experts,
+per-channel SVD over blocks x timesteps, t = sigma*1000):
+
+| expert | gate | rank 1 | rank 2 | rank 3 |
+| --- | --- | --- | --- | --- |
+| high noise | e2 attn out | 99.23 % | 99.90 % | 99.96 % |
+| high noise | e5 ffn out | 99.53 % | 99.94 % | 99.97 % |
+| low noise | e2 attn out | 98.70 % | 99.88 % | 99.97 % |
+| low noise | e5 ffn out | 99.01 % | 99.91 % | 99.98 % |
+
+Rank 1 holds >= 98.7 % on both experts — the same as Anima's 98.6 % — so the
+K=0 (residual only) design carries over with no rank increase.
+
+On a Wan 2.2 GGUF the block forward is only part of the cost: the text encoder
+and the VAE are outside the cached block stack. The cache skips the 40-block
+DiT loop, which is the bulk of the per-step time.
 
 ## Credits
 
