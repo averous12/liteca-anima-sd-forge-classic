@@ -64,7 +64,8 @@ def drive(WanAttentionBlock, n_steps=N_STEPS):
         t = 1000.0 - i * (1000.0 / (n_steps + 1))
         h = torch.zeros(SHAPE, dtype=torch.float32)
         for j, blk in enumerate(blocks):
-            to = {"sigmas": torch.tensor([t], dtype=torch.float32), "block_index": j}
+            to = {"sigmas": torch.tensor([t], dtype=torch.float32), "block_index": j,
+                  "total_blocks": N_BLOCKS}
             h = blk(h, e=None, freqs=None, context=None, transformer_options=to)
         out.append(h)
     return out

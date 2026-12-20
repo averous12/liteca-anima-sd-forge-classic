@@ -30,6 +30,13 @@ def _log(message: str) -> None:
     print(message, flush=True)
 
 
+_DEBUG = os.environ.get("LITECA_WAN_DEBUG", "").lower() not in ("", "0", "false", "no", "off")
+
+
+def _debug_on() -> bool:
+    return _DEBUG
+
+
 def _ensure_patched() -> None:
     ok, detail = patch.install(forge_log=_log)
     _log(f"[LiteCa-Wan] patch {detail}")
@@ -91,7 +98,11 @@ def on_cfg_denoiser(params):
             pass
         rt = patch.runtime()
         if rt is not None:
-            rt.set_total_steps(getattr(params, "total_sampling_steps", None))
+            hint = getattr(params, "total_sampling_steps", None)
+            if _debug_on():
+                _log(f"[LiteCa-Wan-dbg] cfg_denoiser step={getattr(params, 'sampling_step', None)} "
+                     f"total={hint} rt.total={rt.total_steps_hint}")
+            rt.set_total_steps(hint)
     except Exception:
         _log("[LiteCa-Wan] cfg_denoiser error:\n" + traceback.format_exc())
 

@@ -225,6 +225,40 @@ per-channel SVD over blocks x timesteps, t = sigma*1000):
 Rank 1 holds >= 98.7 % on both experts — the same as Anima's 98.6 % — so the
 K=0 (residual only) design carries over with no rank increase.
 
+### Measured on a Colab T4 (Wan 2.2 I2V A14B Q4_K_M, 512x320, 9 frames)
+
+Headline: **sampling 109 s -> 67 s (1.63x) at 20 steps**, **66 s -> 46 s (1.43x)
+at 12 steps**, with the defaults (`order 1, warmup 3, refresh 2, fp32`).
+Everything is one high-noise expert, Euler/Simple, CFG 1.0, seed 1234; each leg
+is a fresh Forge process, so no model is cached between legs.
+
+| run | steps | sampling | wall | PSNR vs baseline | mean abs err |
+| --- | --- | --- | --- | --- | --- |
+| baseline | 12 | 66 s | 148.2 s | — | — |
+| cached (defaults) | 12 | 46 s | 128.6 s | 38.20 dB (min 33.36) | 2.68/255 |
+| baseline | 20 | 109 s | 192.3 s | — | — |
+| cached (defaults) | 20 | 67 s | 150.2 s | 39.96 dB (min 35.92) | 2.32/255 |
+
+Notes on those numbers:
+
+* the speedup is in the denoising loop only. Wall time additionally contains
+  model load, text encode and VAE decode, which the cache does not touch — so
+  the end-to-end gain is smaller than the sampling gain (192.3 -> 150.2 s).
+* the run summary line is `[LiteCa] run#1 calls=12 full=8 skipped=4 (33% skipped)`
+  — 4 of 12 steps skipped at refresh 2 with warmup 3.
+* the baseline is deterministic across fresh processes: two baseline runs
+  compared bit-identical (MAE 0.0), so the cache's diff is real signal, not
+  sampling noise.
+* error sits on high-gradient pixels (orb rim, bar edge) and is a slight
+  brightening (mean channel delta ~ +2 to +3 of 255), not a structural change.
+  An 8x8 block-mean (structure-only) PSNR matches the full-image PSNR.
+* `refresh 3` (measured with warmup 2) is faster still — 117.2 s wall at 12
+  steps — but drops to PSNR 29.4, visibly noisier in the diff, so it is not the
+  default.
+
+The defaults were chosen from this sweep: `refresh 2 + warmup 3` keeps PSNR
+near 40 dB at 20 steps, skipping 4 of 12 steps (33 %) at 12 steps.
+
 On a Wan 2.2 GGUF the block forward is only part of the cost: the text encoder
 and the VAE are outside the cached block stack. The cache skips the 40-block
 DiT loop, which is the bulk of the per-step time.

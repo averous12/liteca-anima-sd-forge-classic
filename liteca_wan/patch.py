@@ -18,9 +18,13 @@ from __future__ import annotations
 
 import functools
 import inspect
+import os
 
 from liteca_anima import config as config_mod
 from liteca_anima.runtime import FULL, CacheRuntime
+
+#: Verbose tracing of the wrapper itself (env-gated: LITECA_WAN_DEBUG=1).
+_DEBUG = os.environ.get("LITECA_WAN_DEBUG", "").lower() not in ("", "0", "false", "no", "off")
 
 _STATE: dict = {
     "runtime": None,
@@ -56,6 +60,20 @@ def _checkpoint_key() -> str | None:
         return str(shared.sd_model.sd_checkpoint_info.filename)
     except Exception:
         return None
+
+
+def _maybe_finish(rt, options, index) -> None:
+    """Log the run summary right after the last block of the last step."""
+    try:
+        if index is None:
+            return
+        total_blocks = options.get("total_blocks")
+        total_steps = rt.total_steps_hint
+        if (total_blocks and int(index) == int(total_blocks) - 1 and total_steps
+                and rt.step + 1 >= total_steps and rt.stats.calls):
+            rt.finish("run complete")
+    except Exception:
+        pass
 
 
 def _runtime() -> CacheRuntime | None:
@@ -112,6 +130,12 @@ def install(forge_log=None) -> tuple[bool, str]:
         options = transformer_options if transformer_options is not None else {}
         rt = _runtime()
         t = _timestep(options) if rt is not None else None
+        if _DEBUG:
+            _STATE["_dbg_n"] = _STATE.get("_dbg_n", 0) + 1
+            if _STATE["_dbg_n"] <= 6:
+                log(f"[LiteCa-Wan-dbg] call#{_STATE['_dbg_n']} rt={'yes' if rt else 'no'} "
+                    f"t={t} keys={sorted(options.keys())[:12]} "
+                    f"block_index={options.get('block_index')}")
         if rt is None or t is None:
             return orig(self, x, e, freqs, context,
                         context_img_len=context_img_len, transformer_options=options)
@@ -140,7 +164,9 @@ def install(forge_log=None) -> tuple[bool, str]:
             out = orig(self, x, e, freqs, context,
                        context_img_len=context_img_len, transformer_options=options)
             rt.observe(out)
+            _maybe_finish(rt, options, index)
             return out
+        _maybe_finish(rt, options, index)
         return x
 
     WanAttentionBlock.forward = forward
