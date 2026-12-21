@@ -259,6 +259,26 @@ Notes on those numbers:
 The defaults were chosen from this sweep: `refresh 2 + warmup 3` keeps PSNR
 near 40 dB at 20 steps, skipping 4 of 12 steps (33 %) at 12 steps.
 
+### Bigger quants: Q5_K_M fits a T4 (measured on Kaggle T4x2)
+
+Q5_K_M HighNoise is 10.79 GB (10,792,055,296 B) versus 9.65 GB for Q4_K_M.
+It loads and runs on a 14.9 GB T4 — same config as above, 9 frames, 12 steps:
+
+* peak VRAM **14,169 MiB** (baseline), 12,843 MiB (cached)
+* sampling **53 s -> 39 s** (1.36x) with LiteCa; PSNR 37.98 dB (min 33.52), MAE 2.65/255
+* `[LiteCa] run#1 calls=12 full=8 skipped=4 (33% skipped)` — the cache engaged
+
+(Wall time 167.5 s -> 58.8 s overstates the gain: the baseline leg was the first
+request in that process and paid the model load. Compare the sampling numbers.)
+
+Q5_K_M is the practical ceiling on a T4. Q6_K is 12.0 GB (+1.2 GB) and is not
+expected to fit next to decode; Q8_0 is 15.4 GB, larger than the card.
+
+Those runs were on a Kaggle T4x2 machine (32 GB host RAM). On a 12.9 GB Colab
+T4, anything at or above Q4_K_M gets SIGKILLed at VAE decode past ~9 frames —
+the decode spills to host RAM, not VRAM, so 16 GB of VRAM alone is not enough
+to make larger frames safe.
+
 On a Wan 2.2 GGUF the block forward is only part of the cost: the text encoder
 and the VAE are outside the cached block stack. The cache skips the 40-block
 DiT loop, which is the bulk of the per-step time.
