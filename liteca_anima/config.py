@@ -96,7 +96,20 @@ def apply_env(cfg: CacheConfig) -> CacheConfig:
     )
 
 
-CONFIG_PATH = os.environ.get("LITECA_CONFIG", "/content/liteca.json")
+def _default_config_path() -> str:
+    """JSON control file next to the extension (works on any host).
+
+    Falls back to the old `/content/liteca.json` location when that exists, so
+    an existing Colab setup keeps its file.
+    """
+    legacy = "/content/liteca.json"
+    if os.path.exists(legacy):
+        return legacy
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "liteca.json")
+
+
+CONFIG_PATH = os.environ.get("LITECA_CONFIG") or _default_config_path()
 _FILE_CACHE: dict = {"mtime": None, "values": {}}
 
 
